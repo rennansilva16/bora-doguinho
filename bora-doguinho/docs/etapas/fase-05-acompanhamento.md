@@ -16,18 +16,19 @@ em `fase-05.md`.
 | 5.4 | [#5 — Implementar estado "levando"](https://github.com/rennansilva16/bora-doguinho/issues/5) | Fechada | Home observa o pedido enviado, mostra o pet persistido e deriva os estados levando, retorno e expiração do Firestore, inclusive ao reaparecer. |
 | 5.5 | [#6 — Detectar pedidos recebidos](https://github.com/rennansilva16/bora-doguinho/issues/6) | Fechada | Home observa apenas o pedido pendente destinado ao usuário e identifica o pet persistido; a modal real permanece para a Issue #7. |
 | 5.6 | [#7 — Conectar a modal ao pedido real](https://github.com/rennansilva16/bora-doguinho/issues/7) | Fechada | Modal exibe remetente e pet do pedido real, abre uma vez por ID e registra as três respostas pelo serviço com carregamento e erro. |
-| 5.7 | [#8 — Implementar resposta "Sim!"](https://github.com/rennansilva16/bora-doguinho/issues/8) | Aberta | Não iniciada. |
-| 5.8 | [#9 — Implementar resposta "Daqui a 15 minutos"](https://github.com/rennansilva16/bora-doguinho/issues/9) | Aberta | Não iniciada. |
-| 5.9 | [#10 — Implementar resposta "Agora não posso"](https://github.com/rennansilva16/bora-doguinho/issues/10) | Aberta | Não iniciada. |
-| 5.10 | [#11 — Implementar expiração após 15 minutos](https://github.com/rennansilva16/bora-doguinho/issues/11) | Aberta | Não iniciada. |
-| 5.11 | [#12 — Impedir pedidos duplicados](https://github.com/rennansilva16/bora-doguinho/issues/12) | Aberta | Não iniciada. |
-| 5.12 | [#13 — Implementar retorno do doguinho](https://github.com/rennansilva16/bora-doguinho/issues/13) | Aberta | Não iniciada. |
-| 5.13 | [#14 — Testar o fluxo completo](https://github.com/rennansilva16/bora-doguinho/issues/14) | Aberta | Não iniciada. |
+| 5.7 | [#8 — Implementar resposta "Sim!"](https://github.com/rennansilva16/bora-doguinho/issues/8) | Aberta | Implementada pela modal real: atualiza para `accepted` e grava `answeredAt`; aguarda teste manual. |
+| 5.8 | [#9 — Implementar resposta "Daqui a 15 minutos"](https://github.com/rennansilva16/bora-doguinho/issues/9) | Aberta | Implementada pela modal real: atualiza para `delayed`, sem agendar novo pedido; aguarda teste manual. |
+| 5.9 | [#10 — Implementar resposta "Agora não posso"](https://github.com/rennansilva16/bora-doguinho/issues/10) | Aberta | Implementada pela modal real: atualiza para `declined`; aguarda teste manual. |
+| 5.10 | [#11 — Implementar expiração após 15 minutos](https://github.com/rennansilva16/bora-doguinho/issues/11) | Aberta | Serviço e Home verificam e persistem `expired` ao consultar, responder ou alcançar o prazo em primeiro plano; aguarda teste manual. |
+| 5.11 | [#12 — Impedir pedidos duplicados](https://github.com/rennansilva16/bora-doguinho/issues/12) | Aberta | Transação, ponteiro `pendingDoguinhoRequestId`, regras `getAfter()` e bloqueio visual já implementados; aguarda teste manual. |
+| 5.12 | [#13 — Implementar retorno do doguinho](https://github.com/rennansilva16/bora-doguinho/issues/13) | Aberta | Home mostra feedback distinto por quatro segundos e libera o pet em seguida; aguarda teste manual. |
+| 5.13 | [#14 — Testar o fluxo completo](https://github.com/rennansilva16/bora-doguinho/issues/14) | Aberta | Pendente: executar os cenários entre duas contas/dispositivos e registrar evidências. |
 
 ## Próximo passo
 
-Validar as três respostas persistidas nas Issues #8, #9 e #10, antes de tratar
-expiração e retorno visual.
+Executar a Issue #14 com duas contas reais. A implementação das Issues #8 a
+#13 está concluída, mas nenhuma delas deve ser fechada antes dos cenários de
+aceite, adiamento, recusa, expiração, duplicidade, reabertura e concorrência.
 
 ## Decisão confirmada
 

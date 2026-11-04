@@ -48,12 +48,12 @@
   - [x] 5.4 — Estado "levando" — Issue [#5](https://github.com/rennansilva16/bora-doguinho/issues/5) concluída
   - [x] 5.5 — Receber pedido — Issue [#6](https://github.com/rennansilva16/bora-doguinho/issues/6) concluída
   - [x] 5.6 — Modal real — Issue [#7](https://github.com/rennansilva16/bora-doguinho/issues/7) concluída
-  - [ ] 5.7 — Resposta "Sim!"
-  - [ ] 5.8 — Resposta "Daqui a 15 minutos"
-  - [ ] 5.9 — Resposta "Agora não posso"
-  - [ ] 5.10 — Expiração após 15 minutos
-  - [ ] 5.11 — Bloqueio de duplicidade
-  - [ ] 5.12 — Retorno do doguinho
+  - [x] 5.7 — Resposta "Sim!" — implementação concluída; validação manual pendente
+  - [x] 5.8 — Resposta "Daqui a 15 minutos" — implementação concluída; validação manual pendente
+  - [x] 5.9 — Resposta "Agora não posso" — implementação concluída; validação manual pendente
+  - [x] 5.10 — Expiração após 15 minutos — implementação concluída; validação manual pendente
+  - [x] 5.11 — Bloqueio de duplicidade — implementação concluída; validação manual pendente
+  - [x] 5.12 — Retorno do doguinho — implementação concluída; validação manual pendente
   - [ ] 5.13 — Teste completo
 - [ ] **FASE 6 — Push Notifications**
 - [ ] **FASE 7 — Central de Notificações**
@@ -75,7 +75,7 @@
 
 **FASE 5 — BORA DOGUINHO**
 
-**Próxima tarefa:** validar as respostas específicas nas Issues #8, #9 e #10.
+**Próxima tarefa:** executar a Issue [#14](https://github.com/rennansilva16/bora-doguinho/issues/14): validação completa com duas contas e dois dispositivos quando possível.
 
 ### 🏁 Marco do projeto
 

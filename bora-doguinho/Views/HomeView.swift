@@ -8,6 +8,7 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var activePetId: String?
     @Published private(set) var sentRequest: DoguinhoRequest?
     @Published private(set) var receivedRequest: DoguinhoRequest?
+    @Published private(set) var isShowingFinalFeedback = false
     @Published var partnerProfile: UserPublicProfile?
     @Published private(set) var isSendingRequest = false
     @Published var requestErrorMessage: String?
@@ -17,10 +18,15 @@ final class HomeViewModel: ObservableObject {
     private let doguinhoRequestService = DoguinhoRequestService()
     private var sentRequestListener: ListenerRegistration?
     private var receivedRequestListener: ListenerRegistration?
+    private var expirationTask: Task<Void, Never>?
+    private var feedbackTask: Task<Void, Never>?
+    private var feedbackRequestId: String?
 
     deinit {
         sentRequestListener?.remove()
         receivedRequestListener?.remove()
+        expirationTask?.cancel()
+        feedbackTask?.cancel()
     }
     
     func loadActivePet(for user: AppUser) async {
@@ -59,7 +65,8 @@ final class HomeViewModel: ObservableObject {
         if let receivedRequest {
             return petImageNamesById[receivedRequest.senderPetId]
         }
-        if let sentRequest {
+        if let sentRequest,
+           sentRequest.status == .pending || isShowingFinalFeedback {
             return petImageNamesById[sentRequest.senderPetId]
         }
         return activePetImageName
@@ -74,7 +81,7 @@ final class HomeViewModel: ObservableObject {
             Task { @MainActor in
                 switch result {
                 case .success(let request):
-                    self?.sentRequest = request
+                    self?.handleSentRequestChange(request, currentUserId: userId)
                 case .failure(let error):
                     // A criação continua exibindo erros ao usuário. Para o
                     // listener, preservar a última tela evita apagar a Home
@@ -111,6 +118,63 @@ final class HomeViewModel: ObservableObject {
         receivedRequestListener = nil
         sentRequest = nil
         receivedRequest = nil
+        expirationTask?.cancel()
+        feedbackTask?.cancel()
+        expirationTask = nil
+        feedbackTask = nil
+        isShowingFinalFeedback = false
+        feedbackRequestId = nil
+    }
+
+    private func handleSentRequestChange(
+        _ request: DoguinhoRequest?,
+        currentUserId: String
+    ) {
+        sentRequest = request
+        expirationTask?.cancel()
+
+        guard let request else {
+            isShowingFinalFeedback = false
+            return
+        }
+
+        if request.status == .pending {
+            isShowingFinalFeedback = false
+            scheduleExpirationCheck(for: request, currentUserId: currentUserId)
+            return
+        }
+
+        guard feedbackRequestId != request.id else { return }
+
+        feedbackRequestId = request.id
+        isShowingFinalFeedback = true
+        feedbackTask?.cancel()
+        feedbackTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.isShowingFinalFeedback = false
+        }
+    }
+
+    private func scheduleExpirationCheck(
+        for request: DoguinhoRequest,
+        currentUserId: String
+    ) {
+        let wait = max(0, request.expiresAt.dateValue().timeIntervalSinceNow)
+
+        expirationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+
+            do {
+                _ = try await self.doguinhoRequestService.expireIfNeeded(
+                    requestId: request.id,
+                    currentUserId: currentUserId
+                )
+            } catch {
+                print("Erro ao expirar pedido: \(error.localizedDescription)")
+            }
+        }
     }
 
     func loadPartner(for user: AppUser) async {
@@ -174,6 +238,9 @@ enum HomeVisualState {
     case returning
     case received
     case expired
+    case accepted
+    case delayed
+    case declined
 
     var message: String {
         switch self {
@@ -189,6 +256,12 @@ enum HomeVisualState {
             return "🐶 Você recebeu uma solicitação!"
         case .expired:
             return "🥺 A mensagem não foi respondida. Tente solicitar novamente."
+        case .accepted:
+            return "❤️ Seu parceiro aceitou o convite!"
+        case .delayed:
+            return "⏰ Seu parceiro poderá atender daqui a 15 minutos."
+        case .declined:
+            return "❌ Seu parceiro não pode agora."
         }
     }
 
@@ -212,15 +285,22 @@ struct HomeView: View {
             return .received
         }
 
-        guard let request = viewModel.sentRequest else { return visualState }
+        guard let request = viewModel.sentRequest,
+              viewModel.isShowingFinalFeedback || request.status == .pending else {
+            return visualState
+        }
 
         switch request.status {
         case .pending:
             return .delivering
         case .expired:
             return .expired
-        case .accepted, .delayed, .declined:
-            return .returning
+        case .accepted:
+            return .accepted
+        case .delayed:
+            return .delayed
+        case .declined:
+            return .declined
         }
     }
 

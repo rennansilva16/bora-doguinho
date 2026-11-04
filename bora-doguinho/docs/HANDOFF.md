@@ -13,15 +13,14 @@
 - Modelo `DoguinhoRequest` com status, criação, resposta e prazo de expiração.
 - `DoguinhoRequestService` completo: criação transacional, observação do
   pedido enviado e recebido, resposta transacional e expiração persistida.
-- Modal visual de pedido com as três respostas; ainda não conectado ao fluxo
-  real do Firestore.
+- Home e modal conectadas ao fluxo real do Firestore, incluindo observação,
+  respostas, expiração e feedback temporário de retorno.
 
 ## Estado da Fase 5
 
-O serviço está implementado e o projeto compila para iOS Simulator, mas ele
-ainda não foi integrado ao botão **BORA DOGUINHO?** e não foi validado com duas
-contas reais. Não tratar a Fase 5 como concluída apenas porque o projeto
-compila.
+A implementação técnica da Fase 5 está concluída e o projeto compila para iOS
+Simulator. A Fase 5 ainda não está concluída: falta validar o fluxo completo
+entre duas contas reais, conforme a Issue #14.
 
 As regras locais da Fase 5 foram publicadas e conferidas manualmente contra o
 Firebase. A suíte de testes do Emulator Suite em
@@ -47,12 +46,12 @@ está fechada; a subissue #3 também está fechada. As subissues #4 a #14
 permanecem abertas no GitHub.
 
 O acompanhamento local e a ordem de execução estão em
-`docs/etapas/fase-05-acompanhamento.md`. A próxima subetapa é a Issue #6.
+`docs/etapas/fase-05-acompanhamento.md`. A próxima subetapa é a Issue #14.
 
 ## Próximo objetivo pequeno
 
-Detectar pedidos recebidos na Home e preparar a apresentação única da modal de
-resposta, reutilizando `DoguinhoRequestService` sem alterar as regras Firebase.
+Executar o roteiro de validação da Issue #14 com duas contas reais, antes de
+fechar as Issues #8 a #14 e declarar a Fase 5 concluída.
 
 ## Pendências de validação da Fase 5
 
