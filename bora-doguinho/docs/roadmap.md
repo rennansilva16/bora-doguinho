@@ -41,7 +41,7 @@
   - [x] 4.10 Segurança
   - [x] 4.11 Teste com duas contas
 
-- [ ] **FASE 5 — BORA DOGUINHO**
+- [x] **FASE 5 — BORA DOGUINHO**
   - [x] 5.1 Modelo `DoguinhoRequest` — Issue [#2](https://github.com/rennansilva16/bora-doguinho/issues/2) concluída
   - [x] 5.2 — `DoguinhoRequestService` — Issue [#3](https://github.com/rennansilva16/bora-doguinho/issues/3) implementada localmente
   - [x] 5.3 — Criar pedido — Issue [#4](https://github.com/rennansilva16/bora-doguinho/issues/4) concluída
@@ -54,7 +54,7 @@
   - [x] 5.10 — Expiração após 15 minutos — implementação concluída; validação manual pendente
   - [x] 5.11 — Bloqueio de duplicidade — implementação concluída; validação manual pendente
   - [x] 5.12 — Retorno do doguinho — implementação concluída; validação manual pendente
-  - [ ] 5.13 — Teste completo
+  - [x] 5.13 — Teste completo
 - [ ] **FASE 6 — Push Notifications**
 - [ ] **FASE 7 — Central de Notificações**
 - [ ] **FASE 8 — Indicador Semanal**
