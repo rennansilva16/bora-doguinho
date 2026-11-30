@@ -1,30 +1,179 @@
 import SwiftUI
 import Combine
+import FirebaseFirestore
 
 @MainActor
 final class HomeViewModel: ObservableObject {
     @Published var activePetImageName: String?
+    @Published private(set) var activePetId: String?
+    @Published private(set) var sentRequest: DoguinhoRequest?
+    @Published private(set) var receivedRequest: DoguinhoRequest?
+    @Published private(set) var isShowingFinalFeedback = false
     @Published var partnerProfile: UserPublicProfile?
+    @Published private(set) var isSendingRequest = false
+    @Published var requestErrorMessage: String?
     
     private let petService = PetService()
     private let connectionService = ConnectionService()
+    private let doguinhoRequestService = DoguinhoRequestService()
+    private var sentRequestListener: ListenerRegistration?
+    private var receivedRequestListener: ListenerRegistration?
+    private var expirationTask: Task<Void, Never>?
+    private var feedbackTask: Task<Void, Never>?
+    private var feedbackRequestId: String?
+
+    deinit {
+        sentRequestListener?.remove()
+        receivedRequestListener?.remove()
+        expirationTask?.cancel()
+        feedbackTask?.cancel()
+    }
     
     func loadActivePet(for user: AppUser) async {
         do {
             let userPets = try await petService.fetchUserPets(userId: user.id)
             let catalog = try await petService.fetchCatalog()
+            let imageNamesByPetId = Dictionary(
+                uniqueKeysWithValues: catalog.map { ($0.id, $0.imageName) }
+            )
+
+            petImageNamesById = imageNamesByPetId
             
-            var chosenPetId = user.activePetId
+            var chosenPetId: String?
             
             if user.petSelectionMode == .random, !userPets.isEmpty {
-                chosenPetId = userPets.randomElement()?.id ?? "harry"
+                chosenPetId = userPets.randomElement()?.id
+            } else if userPets.contains(where: { $0.id == user.activePetId }) {
+                chosenPetId = user.activePetId
             }
             
+            activePetId = chosenPetId
+
             if let catalogItem = catalog.first(where: { $0.id == chosenPetId }) {
                 self.activePetImageName = catalogItem.imageName
             }
         } catch {
+            activePetId = nil
+            petImageNamesById = [:]
             print("Erro ao carregar pet ativo: \(error.localizedDescription)")
+        }
+    }
+
+    @Published private var petImageNamesById: [String: String] = [:]
+
+    var displayedPetImageName: String? {
+        if let receivedRequest {
+            return petImageNamesById[receivedRequest.senderPetId]
+        }
+        if let sentRequest,
+           sentRequest.status == .pending || isShowingFinalFeedback {
+            return petImageNamesById[sentRequest.senderPetId]
+        }
+        return activePetImageName
+    }
+
+    func startObservingSentRequest(for userId: String) {
+        sentRequestListener?.remove()
+
+        sentRequestListener = doguinhoRequestService.listenForSentRequest(
+            senderUserId: userId
+        ) { [weak self] result in
+            Task { @MainActor in
+                switch result {
+                case .success(let request):
+                    self?.handleSentRequestChange(request, currentUserId: userId)
+                case .failure(let error):
+                    // A criação continua exibindo erros ao usuário. Para o
+                    // listener, preservar a última tela evita apagar a Home
+                    // apenas por uma falha temporária de rede.
+                    print("Erro ao observar pedido enviado: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func startObservingReceivedRequest(for userId: String) {
+        receivedRequestListener?.remove()
+
+        receivedRequestListener = doguinhoRequestService.listenForReceivedRequest(
+            receiverUserId: userId
+        ) { [weak self] result in
+            Task { @MainActor in
+                switch result {
+                case .success(let request):
+                    self?.receivedRequest = request
+                case .failure(let error):
+                    // Uma falha transitória não transforma o último pedido
+                    // observado em respondido ou expirado na interface.
+                    print("Erro ao observar pedido recebido: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func stopObservingSentRequest() {
+        sentRequestListener?.remove()
+        receivedRequestListener?.remove()
+        sentRequestListener = nil
+        receivedRequestListener = nil
+        sentRequest = nil
+        receivedRequest = nil
+        expirationTask?.cancel()
+        feedbackTask?.cancel()
+        expirationTask = nil
+        feedbackTask = nil
+        isShowingFinalFeedback = false
+        feedbackRequestId = nil
+    }
+
+    private func handleSentRequestChange(
+        _ request: DoguinhoRequest?,
+        currentUserId: String
+    ) {
+        sentRequest = request
+        expirationTask?.cancel()
+
+        guard let request else {
+            isShowingFinalFeedback = false
+            return
+        }
+
+        if request.status == .pending {
+            isShowingFinalFeedback = false
+            scheduleExpirationCheck(for: request, currentUserId: currentUserId)
+            return
+        }
+
+        guard feedbackRequestId != request.id else { return }
+
+        feedbackRequestId = request.id
+        isShowingFinalFeedback = true
+        feedbackTask?.cancel()
+        feedbackTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.isShowingFinalFeedback = false
+        }
+    }
+
+    private func scheduleExpirationCheck(
+        for request: DoguinhoRequest,
+        currentUserId: String
+    ) {
+        let wait = max(0, request.expiresAt.dateValue().timeIntervalSinceNow)
+
+        expirationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+
+            do {
+                _ = try await self.doguinhoRequestService.expireIfNeeded(
+                    requestId: request.id,
+                    currentUserId: currentUserId
+                )
+            } catch {
+                print("Erro ao expirar pedido: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -40,6 +189,46 @@ final class HomeViewModel: ObservableObject {
             print("Erro ao carregar perfil do parceiro: \(error.localizedDescription)")
         }
     }
+
+    /// A View só apresenta o resultado; a validação e a gravação ficam no
+    /// serviço para que não possam ser contornadas por outro ponto da interface.
+    func createDoguinhoRequest(for user: AppUser) async -> Bool {
+        guard !isSendingRequest else { return false }
+
+        guard let receiverUserId = user.connectedUserId else {
+            requestErrorMessage = "Conecte-se ao seu parceiro antes de enviar uma solicitação."
+            return false
+        }
+
+        guard let activePetId else {
+            requestErrorMessage = "Escolha um doguinho disponível antes de enviar a solicitação."
+            return false
+        }
+
+        isSendingRequest = true
+        defer { isSendingRequest = false }
+
+        do {
+            _ = try await doguinhoRequestService.createRequest(
+                senderUserId: user.id,
+                receiverUserId: receiverUserId,
+                senderPetId: activePetId,
+                connectedUserId: user.connectedUserId
+            )
+            return true
+        } catch {
+            requestErrorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func respond(to request: DoguinhoRequest, with response: DoguinhoRequestStatus, userId: String) async throws {
+        try await doguinhoRequestService.respond(
+            to: request.id,
+            with: response,
+            receiverUserId: userId
+        )
+    }
 }
 
 enum HomeVisualState {
@@ -49,6 +238,9 @@ enum HomeVisualState {
     case returning
     case received
     case expired
+    case accepted
+    case delayed
+    case declined
 
     var message: String {
         switch self {
@@ -64,6 +256,12 @@ enum HomeVisualState {
             return "🐶 Você recebeu uma solicitação!"
         case .expired:
             return "🥺 A mensagem não foi respondida. Tente solicitar novamente."
+        case .accepted:
+            return "❤️ Seu parceiro aceitou o convite!"
+        case .delayed:
+            return "⏰ Seu parceiro poderá atender daqui a 15 minutos."
+        case .declined:
+            return "❌ Seu parceiro não pode agora."
         }
     }
 
@@ -76,9 +274,34 @@ struct HomeView: View {
     @State private var isShowingMenu = false
     @State private var visualState: HomeVisualState
     @State private var isShowingRequestModal = false
+    @State private var presentedRequestIds: Set<String> = []
 
     init(visualState: HomeVisualState = .available) {
         _visualState = State(initialValue: visualState)
+    }
+
+    private var displayedVisualState: HomeVisualState {
+        if viewModel.receivedRequest != nil {
+            return .received
+        }
+
+        guard let request = viewModel.sentRequest,
+              viewModel.isShowingFinalFeedback || request.status == .pending else {
+            return visualState
+        }
+
+        switch request.status {
+        case .pending:
+            return .delivering
+        case .expired:
+            return .expired
+        case .accepted:
+            return .accepted
+        case .delayed:
+            return .delayed
+        case .declined:
+            return .declined
+        }
     }
 
     var body: some View {
@@ -170,55 +393,72 @@ struct HomeView: View {
                 Spacer()
 
                 // Doguinho
-                if let imageName = viewModel.activePetImageName {
+                if let imageName = viewModel.displayedPetImageName {
                     Image(imageName)
                         .resizable()
                         .scaledToFit()
                         .frame(height: 280)
-                        .opacity(visualState == .noConnection ? 0.45 : 1)
+                        .opacity(displayedVisualState == .noConnection ? 0.45 : 1)
                 } else {
                     // Fallback visual enquanto carrega ou se houver erro
                     Image("harry")
                         .resizable()
                         .scaledToFit()
                         .frame(height: 280)
-                        .opacity(visualState == .noConnection ? 0.45 : 1)
+                        .opacity(displayedVisualState == .noConnection ? 0.45 : 1)
                 }
 
-                Text(visualState.message)
+                Text(displayedVisualState.message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 8)
 
-                if visualState == .received {
-                    Button("Responder ao convite") {
-                        isShowingRequestModal = true
-                    }
-                    .buttonStyle(.bordered)
-                    .padding(.top, 8)
-                }
-
                 // Botão principal
                 Button {
-                    // Phase 1 visual-only state; Phase 5 creates the real request.
-                    if visualState == .available {
-                        visualState = .delivering
+                    guard let user = session.currentUser else { return }
+
+                    Task {
+                        if await viewModel.createDoguinhoRequest(for: user) {
+                            // O listener persistido atualiza a Home após a
+                            // confirmação da transação no Firestore.
+                        }
                     }
                 } label: {
-                    Text("BORA DOGUINHO?")
-                        .font(.headline)
-                        .fontWeight(.bold)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(.pink)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                    HStack(spacing: 8) {
+                        if viewModel.isSendingRequest {
+                            ProgressView()
+                                .tint(.white)
+                        }
+
+                        Text(viewModel.isSendingRequest ? "ENVIANDO..." : "BORA DOGUINHO?")
+                            .font(.headline)
+                            .fontWeight(.bold)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(.pink)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
                 .padding(.horizontal, 32)
-                .disabled(!visualState.isConnected || visualState == .delivering || visualState == .received)
-                .opacity((!visualState.isConnected || visualState == .delivering || visualState == .received) ? 0.55 : 1)
+                .disabled(
+                    !displayedVisualState.isConnected
+                    || session.currentUser?.connectedUserId == nil
+                    || viewModel.activePetId == nil
+                    || displayedVisualState == .delivering
+                    || displayedVisualState == .received
+                    || viewModel.isSendingRequest
+                )
+                .opacity(
+                    (!displayedVisualState.isConnected
+                    || session.currentUser?.connectedUserId == nil
+                    || viewModel.activePetId == nil
+                    || displayedVisualState == .delivering
+                    || displayedVisualState == .received
+                    || viewModel.isSendingRequest) ? 0.55 : 1
+                )
 
                 Spacer()
             }
@@ -230,16 +470,42 @@ struct HomeView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: isShowingMenu)
         .sheet(isPresented: $isShowingRequestModal) {
-            DoguinhoRequestModal { _ in
-                visualState = .returning
-                isShowingRequestModal = false
+            if let request = viewModel.receivedRequest,
+               let user = session.currentUser {
+                DoguinhoRequestModal(
+                    senderName: viewModel.partnerProfile?.name ?? "Seu parceiro",
+                    petImageName: viewModel.displayedPetImageName,
+                    onResponse: { response in
+                        try await viewModel.respond(to: request, with: response, userId: user.id)
+                    },
+                    onSuccess: {
+                        isShowingRequestModal = false
+                    }
+                )
             }
+        }
+        .alert(
+            "Não foi possível enviar",
+            isPresented: Binding(
+                get: { viewModel.requestErrorMessage != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        viewModel.requestErrorMessage = nil
+                    }
+                }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.requestErrorMessage ?? "Tente novamente.")
         }
         .onAppear {
             if let user = session.currentUser {
                 Task {
                     await viewModel.loadActivePet(for: user)
                     await viewModel.loadPartner(for: user)
+                    viewModel.startObservingSentRequest(for: user.id)
+                    viewModel.startObservingReceivedRequest(for: user.id)
                 }
             }
         }
@@ -248,8 +514,20 @@ struct HomeView: View {
                 Task {
                     await viewModel.loadActivePet(for: user)
                     await viewModel.loadPartner(for: user)
+                    viewModel.startObservingSentRequest(for: user.id)
+                    viewModel.startObservingReceivedRequest(for: user.id)
                 }
+            } else {
+                viewModel.stopObservingSentRequest()
             }
+        }
+        .onChange(of: viewModel.receivedRequest?.id) { _, requestId in
+            guard let requestId, !presentedRequestIds.contains(requestId) else { return }
+            presentedRequestIds.insert(requestId)
+            isShowingRequestModal = true
+        }
+        .onDisappear {
+            viewModel.stopObservingSentRequest()
         }
     }
 
